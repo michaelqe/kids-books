@@ -26,8 +26,9 @@ X1 (nightly 03:30, kids-books-crawl.timer)            droplet
   books and adult nature non-fiction with a lendable copy, adds covers, summaries and outside
   categories, and writes `data/catalog.db` (SQLite + FTS5, schema in `crawler/schema.sql`).
   Fetched pages are cached in `~/.cache/kids-books/`. The first crawl takes about 10 hours at
-  1 request a second. After that, nightly runs fetch new records, a seventh of the kept books'
-  holdings, and re-check out-of-scope records every 60 days.
+  1 request a second. After that, nightly runs fetch new records, then re-fetch **every** kept book (so statuses are
+  current to the day; about 8,000 pages plus about 800 list pages, roughly 3 h from 03:30), then re-check
+  out-of-scope records every 60 days. Oldest pages go first, so a cut-short run resumes where it should.
 - `server/` (droplet; X1 for dev, Python 3 stdlib): serves `web/` and the JSON API. Search reads
   `catalog.db`; lists and the hidden-books override list live in `books.db`. **It never calls ESTER or any other site.**
 - `web/`: plain HTML, CSS and an ES module. No build step, no npm.
@@ -42,7 +43,7 @@ python3 server/app.py --port 8512 --db data/books.db --catalog data/catalog.db
 ```
 
 Useful crawl flags: `--max-list-pages N`, `--max-records N`, `--skip-list`, `--no-enrich`,
-`--enrich-max N`, `--refresh-days N`, `--recheck-days N`, `--no-build` (fetch only).
+`--enrich-max N`, `--refresh-days N` (default 0: every kept book), `--recheck-days N`, `--no-build` (fetch only).
 Set `GOOGLE_BOOKS_API_KEY` to add Google Books summaries and categories (the keyless quota is
 shared and usually exhausted; X1 has no key today). Outside categories come from the Library of
 Congress (by the LCCN Open Library knows) and Open Library; see `crawler/categories.py`.
