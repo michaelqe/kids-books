@@ -22,7 +22,7 @@
   ≤ 64 pages; > 48 pages with a novel/story genre is dropped. Page count sums the extent ("96, [1] lk." = 97).
   English picture books without the pildiraamatud heading are missed; add more seed headings if that shows.
 - First full crawl: ~185 list pages + one MARC page per Tallinn record at 1 req/s. Later runs refetch the list and
-  new records, and holdings older than `--refresh-days` (7), so about a seventh of the books each night.
+  new records, and (BOOKS-16) every kept book's page each night (`--refresh-days 0`, the default), oldest first.
 - State (`~/.cache/kids-books/state.db`, zlib pages) survives rebuilds; `--build-only` rebuilds offline.
 
 ## ESTER v2 probe (BOOKS-10, 14 Nov 2026)
@@ -95,7 +95,10 @@ Measured on X1 at about 1 req/s, roughly 450 requests in total.
   - `list_eng_vlk_2019_p1`: keyword list page
 - **Estimates at 1 req/s:**
   - First crawl: about 700 list pages plus about 34.5k MARC pages plus about 1.5k holdings pages, roughly 10–11 h.
-  - Nightly: list (about 12 min), new records (a few), a seventh of kept books' holdings (about 1.3k, about 25 min).
+  - Nightly: list (about 12 min), new records (a few), every kept book (about 8k pages) plus about 800 list pages, about 3 h in total (8 Dec run: 7,293 requests in 2.5 h, no refusal). Starts 03:30, done about 06:30; `TimeoutStartSec=10h` is enough.
+  - Order: new records, kept books oldest first, out-of-scope rechecks (60 days). Stops on 403/429; the oldest are done first next time.
+  - BOOKS-16: 51 kept v1 rows (`listed.eng = 0`, `pages.scope = 'S1'`) were never due. `due_records` now fetches any page whose scope is not the Tallinn scope, so the classifier re-decides them, and refreshes kept pages whatever `eng` says.
+  - Known gap: `listed.tallinn` is set to 1 and never cleared, so a record that drops out of the ESTER list keeps its page and stays in the catalogue (now still refreshed nightly, so its status stays current, or it falls out if its copies vanish). `listed.last_seen` shows it (older than the last list run). Not changed here.
   - Enrichment: Open Library about 2–3 requests and LoC 1 request per kept book, about 30k requests,
     so about 9 h the first time, then only new books.
 

@@ -244,10 +244,26 @@ class Build(unittest.TestCase):
             # a v1 page (all-libraries scope) must be fetched again
             state.execute("INSERT INTO listed (id, brief, tallinn, first_seen, last_seen, eng) VALUES ('b0000003', '{}', 1, 'x', 'x', 1)")
             state.execute("INSERT INTO pages (id, body, fetched_at) VALUES ('b0000003', x'00', '2026-11-14T00:00:00+00:00')")
+            # a stuck v1 row: kept, eng = 0, fetched through the old scope
+            state.execute("INSERT INTO listed (id, brief, tallinn, first_seen, last_seen, eng) VALUES ('b0000004', '{}', 1, 'x', 'x', 0)")
+            state.execute("INSERT INTO pages (id, body, fetched_at, kept) VALUES ('b0000004', x'00', '2026-11-14T00:00:00+00:00', 1)")
+            # an eng = 0 record with no page is not fetched
+            state.execute("INSERT INTO listed (id, brief, tallinn, first_seen, last_seen, eng) VALUES ('b0000005', '{}', 1, 'x', 'x', 0)")
             due = run.due_records(state, refresh_days=7, limit=None, recheck_days=60)
             # new and v1 pages first (children's first), then the stale kept book; the
             # out-of-scope page is younger than recheck_days but older than refresh_days
             self.assertEqual(due[0], "b0000002")
-            self.assertEqual(set(due[1:3]), {"b0000001", "b0000003"})
-            self.assertIn("b5260625", due)
+            self.assertEqual(set(due[1:4]), {"b0000001", "b0000003", "b0000004"})
+            self.assertEqual(due[4], "b5260625")
             self.assertNotIn("b4675367", due)
+            self.assertNotIn("b0000005", due)
+
+    def test_due_records_refresh_all_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = run.open_state(Path(tmp) / "state.db")
+            seed(state, V2_RECORDS[:2])
+            state.execute("UPDATE pages SET kept = 1, fetched_at = datetime('now', '-1 hours') WHERE id = 'b5260625'")
+            state.execute("UPDATE pages SET kept = 1, fetched_at = datetime('now', '-3 days') WHERE id = 'b4675367'")
+            # --refresh-days 0: every kept book is due, oldest first
+            self.assertEqual(run.due_records(state, refresh_days=0, limit=None), ["b4675367", "b5260625"])
+            self.assertEqual(run.due_records(state, refresh_days=7, limit=None), [])

@@ -7,7 +7,7 @@
    pages) so children's records are fetched first.
 2. Records: fetch the Tallinn-scoped MARC page (bibliographic data + Tallinn copies
    first) for new records, plus the full holdings page when the MARC view stops at 10
-   copies. Then refresh kept books every `--refresh-days` and out-of-scope records
+   copies. Then refresh kept books (every run; `--refresh-days`) and out-of-scope records
    every `--recheck-days`.
 3. Build: parse every cached record, classify it (crawler/classify.py), keep it when it
    is in scope (English; a lendable Tallinn copy; a children's book, or adult
@@ -134,8 +134,11 @@ def due_records(
 ) -> list[str]:
     """What to fetch, in order.
 
-    1. English records with no Tallinn-scoped page yet (children's departments first, newest first).
-    2. Kept books whose page is older than `refresh_days` (holdings go stale).
+    1. English records with no Tallinn-scoped page yet, and v1 pages fetched through the
+       all-libraries scope whatever `eng` says (children's departments first, newest first).
+    2. Kept books whose page is older than `refresh_days`, oldest first. 0 means every kept
+       book, every run (statuses are then current to the day); a cut-short run leaves the
+       oldest pages first in line for the next one.
     3. Out-of-scope records older than `recheck_days` (in case the library reclassifies or adds copies).
     """
     t = dt.datetime.now(dt.timezone.utc)
@@ -143,12 +146,14 @@ def due_records(
     recheck = (t - dt.timedelta(days=recheck_days)).isoformat()
     rows = state.execute(
         """SELECT l.id FROM listed l LEFT JOIN pages p ON p.id = l.id
-           WHERE l.eng = 1 AND (
-                 p.id IS NULL OR p.scope != ?
+           WHERE (p.id IS NULL AND l.eng = 1)
+              OR p.scope != ?
               OR (coalesce(p.kept, 1) = 1 AND p.fetched_at < ?)
-              OR (p.kept = 0 AND p.fetched_at < ?))
-           ORDER BY (p.id IS NOT NULL AND p.scope = ?), l.children DESC, p.fetched_at, l.id DESC""",
-        (ester.TALLINN_SCOPE, fresh, recheck, ester.TALLINN_SCOPE),
+              OR (p.kept = 0 AND p.fetched_at < ?)
+           ORDER BY CASE WHEN p.id IS NULL OR p.scope != ? THEN 0 WHEN coalesce(p.kept, 1) = 1 THEN 1 ELSE 2 END,
+                    CASE WHEN p.id IS NULL OR p.scope != ? THEN l.children END DESC,
+                    p.fetched_at, l.id DESC""",
+        (ester.TALLINN_SCOPE, fresh, recheck, ester.TALLINN_SCOPE, ester.TALLINN_SCOPE),
     ).fetchall()
     ids = [r[0] for r in rows]
     return ids[:limit] if limit is not None else ids
@@ -412,7 +417,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, default=Path("data/catalog.db"))
     ap.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
     ap.add_argument("--delay", type=float, default=1.0, help="seconds between ESTER requests")
-    ap.add_argument("--refresh-days", type=int, default=7, help="re-fetch kept books' holdings older than this")
+    ap.add_argument("--refresh-days", type=int, default=0, help="re-fetch kept books' holdings older than this many days (0: every kept book, every run)")
     ap.add_argument("--recheck-days", type=int, default=60, help="re-fetch out-of-scope records older than this")
     ap.add_argument("--max-records", type=int, default=None, help="cap record fetches this run")
     ap.add_argument("--max-list-pages", type=int, default=None)
